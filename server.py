@@ -2,6 +2,8 @@ import os
 import hmac
 import hashlib
 import base64
+import threading
+import time
 import requests
 from flask import Flask, request, abort, jsonify
 from datetime import datetime
@@ -11,11 +13,28 @@ app = Flask(__name__)
 # ===== 設定 =====
 LINE_CHANNEL_ACCESS_TOKEN = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", "")
 LINE_CHANNEL_SECRET = os.environ.get("LINE_CHANNEL_SECRET", "")
-API_KEY = os.environ.get("API_KEY", "changeme")  # ローカルPCとの認証キー
+API_KEY = os.environ.get("API_KEY", "changeme")
+RENDER_URL = os.environ.get("RENDER_URL", "")  # 例: https://line-auto-print-server2.onrender.com
 # ================
 
 # 画像キュー（メモリ上に一時保存）
 image_queue = []
+
+
+def keep_alive():
+    """14分ごとに自分自身にpingを送りスリープを防ぐ"""
+    while True:
+        time.sleep(10 * 60)  # 10分待機
+        if RENDER_URL:
+            try:
+                requests.get(f"{RENDER_URL}/ping", timeout=10)
+                print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] Ping送信")
+            except Exception as e:
+                print(f"[WARN] Ping失敗: {e}")
+
+
+# バックグラウンドでkeep_aliveを起動
+threading.Thread(target=keep_alive, daemon=True).start()
 
 
 def verify_signature(body: bytes, signature: str) -> bool:
@@ -74,6 +93,11 @@ def poll():
     items = image_queue.copy()
     image_queue.clear()
     return jsonify(items)
+
+
+@app.route("/ping", methods=["GET"])
+def ping():
+    return "pong", 200
 
 
 @app.route("/", methods=["GET"])
